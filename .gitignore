@@ -1,5 +1,5 @@
-build/
-dist/
+/build/
+/dist/
 .DS_Store
 # 開発中の作業メモ（手元だけに置く）
 AquaCloud_spec.md
