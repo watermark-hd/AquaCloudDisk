@@ -1,0 +1,86 @@
+/*
+ * token_store.c - リフレッシュトークンの保存（Mac OS X の Keychain）
+ */
+#include "token_store.h"
+
+#include <CoreServices/CoreServices.h>
+#include <Security/Security.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char SERVICE[] = "AquaCloudDisk";
+static const char ACCOUNT[] = "Dropbox";
+
+static OSStatus find(UInt32 *len, void **data, SecKeychainItemRef *item)
+{
+    return SecKeychainFindGenericPassword(NULL, strlen(SERVICE), SERVICE,
+                                          strlen(ACCOUNT), ACCOUNT, len, data, item);
+}
+
+int token_store_available(void)
+{
+    SecKeychainStatus s = 0;
+    return SecKeychainGetStatus(NULL, &s) == noErr && (s & kSecUnlockStateStatus);
+}
+
+int token_store_exists(void)
+{
+    return find(NULL, NULL, NULL) == noErr;
+}
+
+int token_store_save(const char *token)
+{
+    SecKeychainItemRef item = NULL;
+    OSStatus s = SecKeychainAddGenericPassword(NULL, strlen(SERVICE), SERVICE,
+                                               strlen(ACCOUNT), ACCOUNT,
+                                               strlen(token), token, NULL);
+    if (s == errSecDuplicateItem && (s = find(NULL, NULL, &item)) == noErr) {
+        s = SecKeychainItemModifyAttributesAndData(item, NULL, strlen(token), token);
+        CFRelease(item);
+    }
+    return (int)s;
+}
+
+char *token_store_load(int *status)
+{
+    UInt32 len = 0;
+    void *data = NULL;
+    char *out = NULL;
+    OSStatus s = find(&len, &data, NULL);
+    if (s == noErr) {
+        out = (char *)malloc(len + 1);
+        if (out) {
+            memcpy(out, data, len);
+            out[len] = '\0';
+        } else {
+            s = memFullErr;
+        }
+        memset(data, 0, len);
+        SecKeychainItemFreeContent(NULL, data);
+    }
+    *status = (int)s;
+    return out;
+}
+
+int token_store_delete(void)
+{
+    SecKeychainItemRef item = NULL;
+    OSStatus s = find(NULL, NULL, &item);
+    if (s == noErr) {
+        s = SecKeychainItemDelete(item);
+        CFRelease(item);
+    }
+    return (int)s;
+}
+
+const char *token_store_message(int status)
+{
+    switch (status) {
+    case 0:                           return "成功";
+    case errSecItemNotFound:          return "接続情報がありません。aqc login で接続してください";
+    case errSecInteractionNotAllowed: return "Keychainがロックされています（SSHでは security unlock-keychain を実行してください）";
+    case errSecAuthFailed:            return "Keychainの使用が許可されませんでした";
+    case userCanceledErr:             return "Keychainの使用がキャンセルされました";
+    }
+    return "Keychainのエラーです";
+}
