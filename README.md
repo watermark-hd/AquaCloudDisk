@@ -15,7 +15,7 @@ AquaCloudDisk is an unofficial app. It is not made, endorsed or supported by Dro
 - A Dropbox account
 - A phone, tablet or newer computer to log in to Dropbox. Browsers on old Macs often cannot open the login page.
 
-Tested on an iBook G4 with Mac OS X 10.4.11. It has not been tested on G3 or G5 Macs, or on Mac OS X 10.5 Leopard. Reports are welcome.
+Tested on an iBook G4 and a PowerBook G4 with Mac OS X 10.4.11. It has not been tested on G3 or G5 Macs, or on Mac OS X 10.5 Leopard. Reports are welcome.
 
 ## Install
 

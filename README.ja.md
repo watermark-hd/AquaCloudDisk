@@ -13,7 +13,7 @@ PowerPC Mac のための軽量な Dropbox クライアントです。普段お�
 - Dropbox のアカウント
 - Dropbox にログインするための iPhone などのスマートフォン、または新しいパソコン（古い Mac のブラウザではログイン画面を開けないことが多いため）
 
-iBook G4（Mac OS X 10.4.11）で動作を確認しています。G3・G5 の Mac と、Mac OS X 10.5 Leopard では未確認です。
+iBook G4 と PowerBook G4（どちらも Mac OS X 10.4.11）で動作を確認しています。G3・G5 の Mac と、Mac OS X 10.5 Leopard では未確認です。
 
 ## インストール
 
