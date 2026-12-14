@@ -14,7 +14,7 @@
 
 #define DBX_API_HOST        "https://api.dropboxapi.com"
 #define DBX_CONTENT_HOST    "https://content.dropboxapi.com"
-#define DBX_USER_AGENT      "AquaCloudDisk/0.1 (Mac OS X; PowerPC)"
+#define DBX_USER_AGENT      "AquaCloudDisk/0.2 (Mac OS X; PowerPC)"
 #define DBX_MAX_RPC_BODY    (16L * 1024 * 1024)  /* RPC 応答の上限。異常応答でメモリを食い潰さない */
 #define DBX_MAX_RETRIES     3
 #define DBX_REFRESH_MARGIN  120                  /* 期限のこの秒数前に更新する */
@@ -43,6 +43,9 @@ typedef struct {
     dbx_sink_fn     sink;         /* 成功時の本文の書き先（download） */
     void           *sink_user;
     int             sink_failed;
+    double          offset;       /* 途中からの取得：要求した開始位置 */
+    double          skip;         /* 範囲指定が無視されたとき、読み捨てる残り */
+    int             range_ok;     /* Content-Range の開始位置が要求どおり */
     dbx_source_fn   src;          /* 送信本文の読み元（upload） */
     void           *src_user;
     int             src_failed;
@@ -94,13 +97,22 @@ static size_t on_write(char *ptr, size_t size, size_t nmemb, void *userdata)
     long code = 0;
 
     curl_easy_getinfo(x->h, CURLINFO_RESPONSE_CODE, &code);
-    if (x->sink && code == 200) {
+    if (x->sink && code == 206 && !(x->offset > 0 && x->range_ok)) return 0; /* 求めた範囲ではない */
+    if (x->sink && (code == 200 || code == 206)) {
+        size_t all = n;
+        if (code == 200 && x->skip > 0) {
+            size_t k = x->skip < (double)n ? (size_t)x->skip : n;
+            x->skip -= k;
+            ptr += k;
+            n -= k;
+            if (n == 0) return all;
+        }
         /* 成功応答の本文はファイル等へ直接流す（RAM に溜めない） */
         if (x->sink(ptr, n, x->sink_user) != n) {
             x->sink_failed = 1;
             return 0;
         }
-        return n;
+        return all;
     }
     return membuf_append(&x->mem, ptr, n) == 0 ? n : 0;
 }
@@ -116,13 +128,21 @@ static size_t on_read(char *buf, size_t size, size_t nmemb, void *userdata)
     return r;
 }
 
-/* Dropbox-API-Result ヘッダを拾う */
+/* Dropbox-API-Result と Content-Range のヘッダを拾う */
 static size_t on_header(char *buf, size_t size, size_t nitems, void *userdata)
 {
     xfer *x = (xfer *)userdata;
     size_t n = size * nitems;
     static const char key[] = "Dropbox-API-Result:";
+    static const char range[] = "Content-Range: bytes ";
     size_t klen = sizeof key - 1;
+    if (n > sizeof range && strncasecmp(buf, range, sizeof range - 1) == 0) {
+        char v[32];
+        size_t i, m = n - (sizeof range - 1);
+        for (i = 0; i < m && i < sizeof v - 1 && buf[sizeof range - 1 + i] != '-'; i++) v[i] = buf[sizeof range - 1 + i];
+        v[i] = '\0';
+        x->range_ok = i > 0 && strtod(v, NULL) == x->offset;
+    }
     if (n > klen && strncasecmp(buf, key, klen) == 0) {
         const char *v = buf + klen;
         const char *e = buf + n;
@@ -333,7 +353,7 @@ static dbx_status perform_once(dbx_ctx *c, xfer *x, dbx_resp *out)
         snprintf(out->detail, sizeof out->detail, "%s", curl_easy_strerror(cc));
         return classify_curl(cc);
     }
-    if (code != 200) {
+    if (code != 200 && !(code == 206 && x->offset > 0)) {
         fill_detail(c, out);
         return classify_http(code);
     }
@@ -540,11 +560,11 @@ dbx_status dbx_rpc(dbx_ctx *c, const char *endpoint, const char *json_body,
 }
 
 dbx_status dbx_content_download(dbx_ctx *c, const char *endpoint, const char *api_arg,
-                                dbx_sink_fn sink, void *sink_user,
+                                double offset, dbx_sink_fn sink, void *sink_user,
                                 dbx_progress_cb progress, void *progress_user,
                                 dbx_resp *out)
 {
-    char url[512];
+    char url[512], range[64];
     xfer x;
     struct curl_slist *hdr;
     dbx_status st;
@@ -559,6 +579,7 @@ dbx_status dbx_content_download(dbx_ctx *c, const char *endpoint, const char *ap
     if (!hdr) return DBX_ERR_INTERNAL;
     memset(&x, 0, sizeof x);
     x.sink = sink;
+    x.offset = x.skip = offset;
     x.sink_user = sink_user;
     x.prog = progress;
     x.prog_user = progress_user;
@@ -567,6 +588,10 @@ dbx_status dbx_content_download(dbx_ctx *c, const char *endpoint, const char *ap
     curl_easy_setopt(c->h, CURLOPT_POSTFIELDS, "");
     curl_easy_setopt(c->h, CURLOPT_POSTFIELDSIZE, 0L);
     hdr = curl_slist_append(hdr, "Content-Type:");
+    if (offset > 0) { /* CURLOPT_RANGE は POST では使えないため、ヘッダで指定する */
+        snprintf(range, sizeof range, "Range: bytes=%.0f-", offset);
+        hdr = curl_slist_append(hdr, range);
+    }
 
     curl_easy_setopt(c->h, CURLOPT_HTTPHEADER, hdr);
     st = perform_once(c, &x, out);
@@ -668,7 +693,7 @@ const char *dbx_status_message(dbx_status s)
     case DBX_ERR_LOCAL_IO:    return "ファイルの読み書きに失敗しました（容量不足・権限など）";
     case DBX_ERR_HASH:        return "内容の検証に失敗しました（content_hash 不一致）";
     case DBX_ERR_EXISTS:      return "同じ名前のファイルがあります（上書きしません）";
-    case DBX_ERR_TOO_LARGE:   return "ファイルが大きすぎます（初期版の上限は 100 MiB）";
+    case DBX_ERR_TOO_LARGE:   return "ファイルが大きすぎます（上限は 2 GB）";
     case DBX_ERR_UNKNOWN_RESULT: return "送信結果を確認できませんでした。Dropbox上の状態を確認してください";
     case DBX_ERR_INTERNAL:    return "内部エラー（メモリ不足など）";
     }

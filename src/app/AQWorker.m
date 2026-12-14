@@ -166,7 +166,7 @@ static NSMutableDictionary *error_result(dbx_status st, NSString *text)
 typedef struct {
     AQWorker *worker;
     id        target;
-    double    last;
+    double    last, awake;
 } progress_ctx;
 
 static int on_progress(void *user, double now, double total)
@@ -175,12 +175,17 @@ static int on_progress(void *user, double now, double total)
     struct timeval tv;
     double t;
     if ([p->worker transferCancel]) return 1;
-    if (total <= 0) return 0;
+    if (total == 0) return 0; /* 負なら再接続を待っている（AQTransfer が表示する） */
     gettimeofday(&tv, NULL);
     t = tv.tv_sec + tv.tv_usec / 1e6;
     /* 画面の更新は 1 秒に 3 回まで（描画の負荷を抑える）。時計が戻った場合も止まらないようにする */
     if (t - p->last < 0.33 && t >= p->last) return 0;
     p->last = t;
+    /* 長い転送の途中で、操作が無いための自動スリープに入らないようにする（20 秒ごと） */
+    if (t - p->awake > 20 || t < p->awake) {
+        p->awake = t;
+        UpdateSystemActivity(IdleActivity);
+    }
     {
         NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
         [p->target performSelectorOnMainThread:@selector(transferProgress:)
@@ -212,7 +217,7 @@ static int on_progress(void *user, double now, double total)
             waitUntilDone:NO];
         return;
     }
-    p.last = 0;
+    p.last = p.awake = 0;
     memset(&er, 0, sizeof er);
     if (!ctx)
         st = DBX_ERR_AUTH;

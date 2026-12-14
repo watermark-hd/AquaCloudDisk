@@ -2,6 +2,8 @@
 
 [日本語](README.ja.md)
 
+Different generations. Same cloud.
+
 A lightweight Dropbox client for PowerPC Macs. Browse your own Dropbox, and upload and download files, right from Mac OS X Tiger.
 
 AquaCloudDisk is an unofficial app. It is not made, endorsed or supported by Dropbox, Inc.
@@ -44,7 +46,7 @@ If Mac OS X asks whether AquaCloudDisk may use your keychain, click Always Allow
 ## Good to know
 
 - AquaCloudDisk does not sync folders automatically, and your Dropbox does not appear as a disk in the Finder.
-- Each file can be up to 100 MiB.
+- Each file can be up to 2 GB. If the connection drops during a transfer, it continues from where it stopped.
 - Folders and packages (such as apps) cannot be uploaded. Put them in an archive first.
 - You cannot delete, move or rename items on Dropbox.
 

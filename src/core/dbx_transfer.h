@@ -10,8 +10,13 @@
 
 #include "dbx_files.h"
 
-/* 初期版の単一ファイル上限（仕様書 5章：暫定 100 MiB） */
-#define DBX_MAX_FILE_SIZE (100.0 * 1024 * 1024)
+/* 単一ファイルの上限。実機で試験した大きさまでとする（0.1 は 100 MiB、0.2 で 2 GiB） */
+#define DBX_MAX_FILE_SIZE (2.0 * 1024 * 1024 * 1024)
+
+/* これより大きいファイルは分割して送る（1 回の要求は API の制限で 150 MiB まで） */
+#define DBX_SINGLE_UPLOAD (16.0 * 1024 * 1024)
+/* 分割の大きさ。API の制限で 4 MiB の倍数 */
+#define DBX_UPLOAD_PART   (16.0 * 1024 * 1024)
 
 /* 一時ファイル名の先頭（保存先と同じフォルダに作る。元の名前が長くても作れるよう固定長） */
 #define DBX_PART_PREFIX ".aqcpart-"

@@ -103,6 +103,10 @@
         now = [[p objectAtIndex:0] doubleValue];
         all = [[p objectAtIndex:1] doubleValue];
     }
+    if (all < 0) { /* 切れた所で待っている。進捗バーはそのまま残す */
+        [delegate transferWaiting:L(@"transfer.waiting")];
+        return;
+    }
     s = [NSMutableString stringWithFormat:upload ? L(@"transfer.up") : L(@"transfer.down"),
          [[items objectAtIndex:0] objectForKey:@"name"]];
     if (total > 1) [s appendFormat:L(@"transfer.nth"), total - (int)[items count] + 1, total];

@@ -49,7 +49,11 @@ static int show_progress(void *user, double now, double total)
     prog *p = (prog *)user;
     double t;
     if (g_cancel) return 1;
-    if (!p->tty || total <= 0) return 0;
+    if (!p->tty || total == 0) return 0;
+    if (total < 0) {
+        fprintf(stderr, "\r通信が切れました。続きから再開します...");
+        return 0;
+    }
     t = now_sec();
     if (t - p->last < 0.5 && now < total) return 0;
     p->last = t;
@@ -279,12 +283,12 @@ static int usage(void)
     fprintf(stderr,
         "使い方:\n"
         "  aqc ls    [パス]\n"
-        "  aqc get   [-r] <Dropboxパス> <保存先>\n"
-        "  aqc put   [-r] <ファイル> <Dropboxパス>\n"
+        "  aqc get   [-r|-f] <Dropboxパス> <保存先>\n"
+        "  aqc put   [-r|-f] <ファイル> <Dropboxパス>\n"
         "  aqc mkdir <Dropboxパス>\n"
         "  aqc hash  <ファイル>\n"
         "  aqc login | logout | status\n"
-        "-r: 同じ名前があるとき別名で保存（既定は中止）\n");
+        "同じ名前があるとき（既定は中止） -r: 別名で保存  -f: 入れ替える\n");
     return 1;
 }
 
@@ -304,8 +308,9 @@ int main(int argc, char **argv)
     char **a;
 
     if (argc > 2 && strcmp(argv[2], "-r") == 0) autorename = 1;
-    a = argv + 2 + autorename;
-    n = argc - 2 - autorename;
+    if (argc > 2 && strcmp(argv[2], "-f") == 0) autorename = DBX_CONFLICT_REPLACE;
+    a = argv + 2 + (autorename != 0);
+    n = argc - 2 - (autorename != 0);
 
     if (strcmp(cmd, "hash") == 0 && n == 1 && !autorename) {
         if (dbx_hash_file(a[0], hash) != 0) {

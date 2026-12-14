@@ -25,6 +25,7 @@
 
 @interface NSObject (AQTransferDelegate)
 - (void)transferStatus:(NSString *)text fraction:(double)f;        /* f<0 は不明 */
+- (void)transferWaiting:(NSString *)text;                          /* 再接続待ち。進捗はそのまま */
 - (void)transferFinishedUpload:(BOOL)up done:(int)n cancelled:(BOOL)c failures:(NSArray *)f;
 - (void)transferNeedsReconnect;
 @end

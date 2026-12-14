@@ -28,7 +28,7 @@ typedef enum {
     DBX_ERR_LOCAL_IO,     /* ローカルの読み書き失敗（容量不足など） */
     DBX_ERR_HASH,         /* content_hash 不一致（内容が壊れている） */
     DBX_ERR_EXISTS,       /* 保存先に同名ファイルがある（上書きしない） */
-    DBX_ERR_TOO_LARGE,    /* 初期版の上限を超えるファイル */
+    DBX_ERR_TOO_LARGE,    /* 上限（DBX_MAX_FILE_SIZE）を超えるファイル */
     DBX_ERR_UNKNOWN_RESULT, /* 送信結果が不明（状態確認も失敗） */
     DBX_ERR_INTERNAL      /* メモリ不足など */
 } dbx_status;
@@ -44,7 +44,8 @@ typedef struct {
     char   detail[256];   /* 利用者向けの補足（409 の error_summary 等）。秘密情報は含めない */
 } dbx_resp;
 
-/* 進捗通知。now/total はバイト数。0 以外を返すと転送を中止する */
+/* 進捗通知。now/total はバイト数。total が負なら、通信が切れて再接続を待っている。
+ * 0 以外を返すと転送を中止する */
 typedef int (*dbx_progress_cb)(void *user, double now, double total);
 
 /* 初期化。cainfo は CA バンドルのパス。token はコピーして保持し、破棄時に消去する */
@@ -72,10 +73,12 @@ dbx_status dbx_rpc(dbx_ctx *c, const char *endpoint, const char *json_body,
 
 /* コンテンツ取得（content.dropboxapi.com）。成功時（HTTP 200）の本文は sink に書く。
  * api_arg は Dropbox-API-Arg に入れる JSON（ASCII のみ。dbx_json_ascii で変換済みのもの）。
- * sink への書き込み失敗は DBX_ERR_LOCAL_IO。再試行はしない（呼び出し側で一時ファイルから再開する） */
+ * offset が 0 より大きければ、その位置から先だけを要求する（途中からの再開）。
+ * サーバーが範囲指定を無視して先頭から返した場合は、offset までを読み捨てる。
+ * sink への書き込み失敗は DBX_ERR_LOCAL_IO。再試行はしない（呼び出し側で続きから再開する） */
 typedef size_t (*dbx_sink_fn)(const void *data, size_t len, void *user);
 dbx_status dbx_content_download(dbx_ctx *c, const char *endpoint, const char *api_arg,
-                                dbx_sink_fn sink, void *sink_user,
+                                double offset, dbx_sink_fn sink, void *sink_user,
                                 dbx_progress_cb progress, void *progress_user,
                                 dbx_resp *out);
 

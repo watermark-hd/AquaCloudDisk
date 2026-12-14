@@ -443,6 +443,8 @@ static NSImage *tool_image(NSString *ident)
     if (!unknown) [progressBar setDoubleValue:f];
 }
 
+- (void)transferWaiting:(NSString *)text { [self setStatus:text error:NO]; }
+
 - (void)setResultText:(NSString *)s
 {
     [resultText release];
