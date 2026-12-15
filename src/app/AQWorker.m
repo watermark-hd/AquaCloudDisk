@@ -7,6 +7,11 @@
 #include <sys/time.h>
 
 NSString *AQErrorKey   = @"error";
+NSString *AQWarningKey = @"warning";
+
+/* 前回つないだまま終了したか。接続情報が消えていたときに、初回の起動と区別する */
+static NSString *SavedKey = @"SavedLogin";
+
 NSString *AQStatusKey  = @"status";
 NSString *AQPathKey    = @"path";
 NSString *AQEntriesKey = @"entries";
@@ -132,6 +137,13 @@ static NSMutableDictionary *error_result(dbx_status st, NSString *text)
 }
 
 - (void)cancelTransfer { transferCancel = 1; }
+
+- (void)deleteEntries:(NSArray *)list
+{
+    transferCancel = 0;
+    [self enqueue:@selector(doDelete:) with:[NSDictionary dictionaryWithObject:list forKey:AQEntriesKey]];
+}
+
 - (int)transferCancel  { return transferCancel; }
 
 #ifdef AQC_UI_TEST
@@ -161,6 +173,56 @@ static NSMutableDictionary *error_result(dbx_status st, NSString *text)
         r = error_result(st, error_text(st, &er));
     dbx_resp_free(&er);
     [self reply:@selector(workerDidCreateFolder:) with:r];
+}
+
+- (void)doDelete:(NSDictionary *)arg
+{
+    NSArray *list = [arg objectForKey:AQEntriesKey];
+    NSMutableArray *failures = [NSMutableArray array];
+    NSMutableDictionary *r = [NSMutableDictionary dictionary];
+    unsigned i, n = [list count];
+    int done = 0;
+
+    for (i = 0; i < n && !transferCancel; i++) {
+        NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+        AQEntry *e = [list objectAtIndex:i];
+        NSString *why;
+        dbx_resp er;
+        dbx_status st = ctx ? DBX_ERR_INTERNAL : DBX_ERR_AUTH;
+        memset(&er, 0, sizeof er);
+        if (ctx && ![e isFolder])
+            st = dbx_delete_file(ctx, [[e path] UTF8String], [[e rev] UTF8String], &er);
+        if (st == DBX_OK) {
+            done++;
+        } else {
+            if (st == DBX_ERR_CONFLICT && strstr(er.detail, "conflict"))
+                why = NSLocalizedString(@"delete.changed", nil);
+            else if (st == DBX_ERR_UNKNOWN_RESULT)
+                why = NSLocalizedString(@"delete.unknown", nil);
+            else
+                why = error_text(st, &er);
+            [failures addObject:[NSString stringWithFormat:@"%@: %@", [e name], why]];
+        }
+        dbx_resp_free(&er);
+        [self reply:@selector(workerDeleteProgress:) with:[NSNumber numberWithUnsignedInt:i + 1]];
+        [pool release];
+        if (st == DBX_ERR_AUTH) [r setObject:@"" forKey:@"auth"];
+        /* 通信や接続の問題なら、残りも同じ結果になるためやめる */
+        if (st == DBX_ERR_AUTH || st == DBX_ERR_NETWORK || st == DBX_ERR_TIMEOUT ||
+            st == DBX_ERR_TLS || st == DBX_ERR_UNKNOWN_RESULT) {
+            i++;
+            break;
+        }
+    }
+    if (i < n) {
+        if ([failures count])
+            [failures addObject:AQCountText(@"delete.remaining", (int)(n - i))];
+        else
+            [r setObject:@"" forKey:@"cancelled"];
+    }
+    [r setObject:[NSNumber numberWithInt:done] forKey:@"done"];
+    [r setObject:failures forKey:@"failures"];
+    [self reply:@selector(workerDidDelete:) with:r];
 }
 
 typedef struct {
@@ -245,6 +307,11 @@ static int on_progress(void *user, double now, double total)
     if (!rt) {
         NSMutableDictionary *r = error_result(DBX_ERR_AUTH,
             ks == TOKEN_STORE_NOT_FOUND ? NSLocalizedString(@"status.disconnected", nil) : keychain_text(ks));
+        /* 初めての起動でなければ、読めなかった理由を接続画面に出す */
+        if (ks != TOKEN_STORE_NOT_FOUND)
+            [r setObject:[NSString stringWithFormat:NSLocalizedString(@"login.saved.unreadable", nil), ks] forKey:AQWarningKey];
+        else if ([[NSUserDefaults standardUserDefaults] boolForKey:SavedKey])
+            [r setObject:[NSString stringWithFormat:NSLocalizedString(@"login.saved.missing", nil), ks] forKey:AQWarningKey];
         [self reply:@selector(workerDidLoadSession:) with:r];
         return;
     }
@@ -286,6 +353,17 @@ static int on_progress(void *user, double now, double total)
         return;
     }
     ks = token_store_save(rt);
+    r = [NSMutableDictionary dictionary];
+    if (ks == 0) {
+        /* 次の起動で読めるかを、ここで確かめる。読めなくても、今回の接続はそのまま使える */
+        int v = token_store_verify(rt);
+        if (v != 0) {
+            token_store_delete();
+            [r setObject:[NSString stringWithFormat:NSLocalizedString(@"login.notsaved.info", nil), v] forKey:AQWarningKey];
+        }
+        [[NSUserDefaults standardUserDefaults] setBool:v == 0 forKey:SavedKey];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+    }
     dbx_secure_free(rt);
     if (ks != 0) {
         /* 安全に保存できないなら保持しない（仕様書 4章） */
@@ -298,7 +376,7 @@ static int on_progress(void *user, double now, double total)
         return;
     }
     [self replaceContext:c];
-    [self reply:@selector(workerDidLogin:) with:[NSMutableDictionary dictionary]];
+    [self reply:@selector(workerDidLogin:) with:r];
 }
 
 - (void)doLogout:(NSDictionary *)arg
@@ -312,6 +390,7 @@ static int on_progress(void *user, double now, double total)
         dbx_resp_free(&er);
     }
     ks = token_store_delete();
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:SavedKey];
     [self replaceContext:NULL];
     if (ks != 0 && ks != TOKEN_STORE_NOT_FOUND)
         r = error_result(DBX_ERR_LOCAL_IO, keychain_text(ks));

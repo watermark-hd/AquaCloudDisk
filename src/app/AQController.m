@@ -1,6 +1,9 @@
 /* AQController.m - アプリ本体（ウインドウ・ツールバー・一覧） */
 #import "AQController.h"
 #import "AQEntry.h"
+#ifdef AQC_UI_TEST
+#include "token_store.h"
+#endif
 
 #define L(k) NSLocalizedString(k, nil)
 
@@ -92,10 +95,24 @@ static NSImage *tool_image(NSString *ident)
     else
         [super keyDown:e];
 }
+
+/* Command＋Delete。Delete キーの文字は 0x7F で届くことがあり、メニューの 0x08 とは一致しない */
+- (BOOL)performKeyEquivalent:(NSEvent *)e
+{
+    NSString *s = [e charactersIgnoringModifiers];
+    unichar c = [s length] ? [s characterAtIndex:0] : 0;
+    unsigned m = [e modifierFlags] & (NSCommandKeyMask | NSAlternateKeyMask | NSControlKeyMask | NSShiftKeyMask);
+    if (m == NSCommandKeyMask && (c == NSDeleteCharacter || c == NSBackspaceCharacter))
+        return [NSApp sendAction:@selector(deleteFiles:) to:[self target] from:self];
+    return [super performKeyEquivalent:e];
+}
 @end
 
 @interface AQController (Private)
 - (void)showTransferControls:(BOOL)b;
+- (void)showFailures:(NSArray *)f title:(NSString *)title;
+- (void)startDelete:(NSArray *)list;
+- (void)workerDeleteProgress:(NSNumber *)n;
 - (BOOL)canPerform:(SEL)a;
 - (BOOL)onlyFilesSelected;
 - (void)loadPath:(NSString *)p;
@@ -263,6 +280,10 @@ static NSImage *tool_image(NSString *ident)
     [self add:@"menu.newfolder" to:m action:@selector(newFolder:) key:@"N" target:self];
     [self add:@"menu.upload" to:m action:@selector(uploadFiles:) key:@"u" target:self];
     [self add:@"menu.download" to:m action:@selector(downloadFiles:) key:@"d" target:self];
+    [m addItem:[NSMenuItem separatorItem]];
+    /* Command＋Delete。Delete キーだけでは消えないようにする */
+    [self add:@"menu.delete" to:m action:@selector(deleteFiles:) key:@"\b" target:self];
+    [m addItem:[NSMenuItem separatorItem]];
     [self add:@"menu.stop" to:m action:@selector(stopTransfer:) key:@"." target:self];
     [m addItem:[NSMenuItem separatorItem]];
     [self add:@"menu.close" to:m action:@selector(performClose:) key:@"w" target:nil];
@@ -429,7 +450,7 @@ static NSImage *tool_image(NSString *ident)
 - (void)stopTransfer:(id)s
 {
     [stopButton setEnabled:NO];
-    [transfer cancel];
+    if (deleting) [worker cancelTransfer]; else [transfer cancel];
 }
 
 - (void)transferStatus:(NSString *)text fraction:(double)f
@@ -467,13 +488,18 @@ static NSImage *tool_image(NSString *ident)
         [self setResultText:s];
         [self loadPath:currentPath];
     }
+    [self showFailures:f title:L(@"transfer.failed")];
+}
+
+- (void)showFailures:(NSArray *)f title:(NSString *)title
+{
     if ([f count]) {
         NSAlert *a = [[[NSAlert alloc] init] autorelease];
         unsigned shown = [f count] > 8 ? 8 : [f count];
         NSString *t = [[f subarrayWithRange:NSMakeRange(0, shown)] componentsJoinedByString:@"\n"];
         if (shown < [f count]) t = [t stringByAppendingFormat:L(@"transfer.more"), (int)([f count] - shown)];
         [NSApp requestUserAttention:NSInformationalRequest];
-        [a setMessageText:L(@"transfer.failed")];
+        [a setMessageText:title];
         [a setInformativeText:t];
         [a setAlertStyle:NSWarningAlertStyle];
         [a beginSheetModalForWindow:window modalDelegate:nil didEndSelector:NULL contextInfo:NULL];
@@ -544,6 +570,71 @@ static NSImage *tool_image(NSString *ident)
     if (!connected || [transfer active]) return;
     [self startTransferUI];
     [transfer download:[arg objectAtIndex:0] toFolder:[arg objectAtIndex:1]];
+}
+
+/* ---------- 削除（ファイルだけ。Dropbox の「削除したファイル」に移る） ---------- */
+
+- (void)deleteFiles:(id)s
+{
+    NSArray *list = [self selectedEntries];
+    NSAlert *a;
+    if (![self canPerform:@selector(deleteFiles:)]) return;
+    a = [[[NSAlert alloc] init] autorelease];
+    [a setAlertStyle:NSWarningAlertStyle];
+    [a setMessageText:[list count] == 1
+        ? [NSString stringWithFormat:L(@"delete.title.one"), [[list objectAtIndex:0] name]]
+        : [NSString stringWithFormat:L(@"delete.title"), (int)[list count]]];
+    [a setInformativeText:L(@"delete.info")];
+    /* 最初のボタンが Return キーで押される。うっかり消さないよう「キャンセル」にする */
+    [a addButtonWithTitle:L(@"button.cancel")];
+    [a addButtonWithTitle:L(@"button.delete")];
+    /* 対象は確認を出した時点で確定させる */
+    [a beginSheetModalForWindow:window modalDelegate:self
+                 didEndSelector:@selector(deleteAlert:code:context:) contextInfo:[list retain]];
+}
+
+- (void)deleteAlert:(NSAlert *)a code:(int)code context:(void *)c
+{
+    NSArray *list = [(NSArray *)c autorelease];
+    [[a window] orderOut:nil];
+    if (code == NSAlertSecondButtonReturn && connected && ![transfer active]) [self startDelete:list];
+}
+
+- (void)startDelete:(NSArray *)list
+{
+    deleting = YES;
+    deleteTotal = [list count];
+    [self setLoading:YES];
+    [self startTransferUI];
+    [self workerDeleteProgress:[NSNumber numberWithInt:0]];
+    [worker deleteEntries:list];
+}
+
+- (void)workerDeleteProgress:(NSNumber *)n
+{
+    int i = [n intValue];
+    if (i >= deleteTotal) return;
+    [self setStatus:deleteTotal == 1 ? L(@"delete.progress.one")
+        : [NSString stringWithFormat:L(@"delete.progress"), i + 1, deleteTotal] error:NO];
+    [progressBar setDoubleValue:(double)i / deleteTotal];
+}
+
+- (void)workerDidDelete:(NSDictionary *)r
+{
+    NSString *s = AQCountText(@"delete.result", [[r objectForKey:@"done"] intValue]);
+    deleting = NO;
+    [self setLoading:NO];
+    [self showTransferControls:NO];
+    if ([r objectForKey:@"cancelled"]) s = [NSString stringWithFormat:@"%@ %@", L(@"transfer.cancelled"), s];
+    if ([r objectForKey:@"auth"]) {
+        [self setConnected:NO];
+        [self setStatus:s error:NO];
+    } else {
+        [table deselectAll:nil];
+        [self setResultText:s];
+        [self loadPath:currentPath]; /* 失敗したときも、今の状態を読み直して見せる */
+    }
+    [self showFailures:[r objectForKey:@"failures"] title:L(@"delete.failed")];
 }
 
 /* ---------- 新規フォルダ ---------- */
@@ -635,7 +726,7 @@ static NSImage *tool_image(NSString *ident)
     int row = [table selectedRow];
     AQEntry *e;
     if (s == table && [table clickedRow] < 0 && [[NSApp currentEvent] type] != NSKeyDown) return; /* 見出しのダブルクリック */
-    if (!connected || [transfer active] || row < 0 || [table numberOfSelectedRows] != 1) return;
+    if (!connected || deleting || [transfer active] || row < 0 || [table numberOfSelectedRows] != 1) return;
     e = [entries objectAtIndex:row];
     if ([e isFolder]) [self loadPath:[e path]];
 }
@@ -683,8 +774,14 @@ static NSImage *tool_image(NSString *ident)
     [self setLoading:NO];
     if (err) {
         [self setConnected:NO];
-        [self setStatus:err error:NO];
-        if (![window attachedSheet]) [loginPanel beginForWindow:window];
+        {
+            NSString *why = [r objectForKey:AQWarningKey];
+            [self setStatus:why ? why : err error:why != nil];
+            if (![window attachedSheet]) {
+                [loginPanel beginForWindow:window];
+                if (why) [loginPanel showError:why];
+            }
+        }
         return;
     }
     [self setConnected:YES];
@@ -701,6 +798,8 @@ static NSImage *tool_image(NSString *ident)
     [loginPanel end];
     [self setConnected:YES];
     [self loadPath:@""];
+    if ([r objectForKey:AQWarningKey])
+        [self showFailures:[NSArray arrayWithObject:[r objectForKey:AQWarningKey]] title:L(@"login.notsaved")];
 }
 
 - (void)workerDidLogout:(NSDictionary *)r
@@ -877,10 +976,10 @@ static NSImage *tool_image(NSString *ident)
 {
     if (a == @selector(quit:)) return YES;
     if ([window attachedSheet]) return NO;
-    if (a == @selector(stopTransfer:)) return [transfer active] && [stopButton isEnabled];
-    if ([transfer active]) return NO;    /* 転送は 1 件ずつ。終わるまで他の通信は行わない */
+    if (a == @selector(stopTransfer:)) return (deleting || [transfer active]) && [stopButton isEnabled];
+    if (deleting || [transfer active]) return NO;    /* 転送は 1 件ずつ。終わるまで他の通信は行わない */
     if (a == @selector(uploadFiles:) || a == @selector(newFolder:)) return connected && !loading;
-    if (a == @selector(downloadFiles:)) return connected && !loading && [self onlyFilesSelected];
+    if (a == @selector(downloadFiles:) || a == @selector(deleteFiles:)) return connected && !loading && [self onlyFilesSelected];
     if (a == @selector(goUp:))           return connected && [currentPath length] > 0;
     if (a == @selector(refresh:))        return connected;
     if (a == @selector(openSelection:))
@@ -973,11 +1072,11 @@ static NSImage *tool_image(NSString *ident)
 - (void)uiTest
 {
     static const dbx_entry s[] = {
-        { DBX_ENTRY_FILE, "IMG_10.jpg", "/IMG_10.jpg", "2026-12-12T10:30:14Z", NULL, 770368 },
-        { DBX_ENTRY_FILE, "IMG_9.jpg", "/IMG_9.jpg", "2026-12-11T23:30:14Z", NULL, 104857600 },
-        { DBX_ENTRY_FILE, "とても長い名前のファイルなので途中が省略されるはずです 2026年12月12日 最終版.txt", "/a.txt", "2026-12-12T10:30:13Z", NULL, 496 },
-        { DBX_ENTRY_FOLDER, "テスト　フォルダ", "/テスト　フォルダ", NULL, NULL, 0 },
-        { DBX_ENTRY_FILE, "noext", "/noext", "2026-01-01T00:00:00Z", NULL, 0 } };
+        { DBX_ENTRY_FILE, "IMG_10.jpg", "/IMG_10.jpg", "2026-12-12T10:30:14Z", NULL, 770368, NULL },
+        { DBX_ENTRY_FILE, "IMG_9.jpg", "/IMG_9.jpg", "2026-12-11T23:30:14Z", NULL, 104857600, NULL },
+        { DBX_ENTRY_FILE, "とても長い名前のファイルなので途中が省略されるはずです 2026年12月12日 最終版.txt", "/a.txt", "2026-12-12T10:30:13Z", NULL, 496, NULL },
+        { DBX_ENTRY_FOLDER, "テスト　フォルダ", "/テスト　フォルダ", NULL, NULL, 0, NULL },
+        { DBX_ENTRY_FILE, "noext", "/noext", "2026-01-01T00:00:00Z", NULL, 0, NULL } };
     NSMutableArray *a = [NSMutableArray array];
     unsigned i;
     for (i = 0; i < sizeof s / sizeof s[0]; i++)
@@ -986,11 +1085,11 @@ static NSImage *tool_image(NSString *ident)
     {
         /* 説明書に載せる画面 */
         static const dbx_entry e[] = {
-            { DBX_ENTRY_FOLDER, "Documents", "/Documents", NULL, NULL, 0 },
-            { DBX_ENTRY_FOLDER, "Photos", "/Photos", NULL, NULL, 0 },
-            { DBX_ENTRY_FOLDER, "Work", "/Work", NULL, NULL, 0 },
-            { DBX_ENTRY_FILE, "Manual.pdf", "/Manual.pdf", "2026-12-11T01:12:00Z", NULL, 8598323 },
-            { DBX_ENTRY_FILE, "Sunset.jpg", "/Sunset.jpg", "2026-12-12T09:30:00Z", NULL, 1770368 } };
+            { DBX_ENTRY_FOLDER, "Documents", "/Documents", NULL, NULL, 0, NULL },
+            { DBX_ENTRY_FOLDER, "Photos", "/Photos", NULL, NULL, 0, NULL },
+            { DBX_ENTRY_FOLDER, "Work", "/Work", NULL, NULL, 0, NULL },
+            { DBX_ENTRY_FILE, "Manual.pdf", "/Manual.pdf", "2026-12-11T01:12:00Z", NULL, 8598323, NULL },
+            { DBX_ENTRY_FILE, "Sunset.jpg", "/Sunset.jpg", "2026-12-12T09:30:00Z", NULL, 1770368, NULL } };
         NSMutableArray *d = [NSMutableArray array];
         for (i = 0; i < sizeof e / sizeof e[0]; i++)
             [d addObject:[[[AQEntry alloc] initWithEntry:&e[i]] autorelease]];
@@ -1028,11 +1127,33 @@ static NSImage *tool_image(NSString *ident)
 
 - (void)uiTest2
 {
+    /* キーチェーンの保存と読み戻し。本物とは別の名前の項目を使い、最後に消す */
+    {
+        const char *real = token_store_service;
+        char *got;
+        int s;
+        token_store_service = "AquaCloudDiskTest";
+        printf("キーチェーン 保存=%d", token_store_save("test-1"));
+        printf(" 確認=%d 違う内容=%d", token_store_verify("test-1"), token_store_verify("other"));
+        printf(" 作り直し=%d 確認=%d", token_store_save("test-2"), token_store_verify("test-2"));
+        got = token_store_load(&s);
+        printf(" 読み出し=%s", got ? got : "なし");
+        free(got);
+        printf(" 削除=%d", token_store_delete());
+        printf(" 削除後=%d\n", token_store_verify("test-2"));
+        token_store_service = real;
+    }
     NSMatrix *m = [loginPanel performSelector:@selector(method)];
     [m selectCellAtRow:0 column:1];
     [loginPanel performSelector:@selector(methodChanged:) withObject:nil];
     [self snap:[loginPanel panel] to:@"/tmp/aq_login3.png"];
     [loginPanel end];
+    /* 接続情報を読めなかったときの接続画面 */
+    [self workerDidLoadSession:[NSDictionary dictionaryWithObjectsAndKeys:@"x", AQErrorKey,
+        [NSString stringWithFormat:L(@"login.saved.missing"), -25300], AQWarningKey, nil]];
+    [self snap:[loginPanel panel] to:@"/tmp/aq_login4.png"];
+    [loginPanel end];
+    [self snap:window to:@"/tmp/aq_nosaved.png"];
     [self snapMenuBar];
     [self setConnected:YES];
     [worker useDummyToken];
@@ -1044,6 +1165,7 @@ static NSImage *tool_image(NSString *ident)
 {
     static int step = 0;
     static BOOL midSnap = NO;
+    static NSArray *old = nil;
     NSWindow *sheet = [window attachedSheet];
     NSString *root = [NSString stringWithUTF8String:"/phase4_test"];
     NSArray *three = [NSArray arrayWithObjects:@"/tmp/aq_e2e/a.txt", @"/tmp/aq_e2e/big.bin", @"/tmp/aq_e2e/dir", @"/tmp/aq_e2e/missing.txt", nil];
@@ -1062,6 +1184,15 @@ static NSImage *tool_image(NSString *ident)
                     [[[v objectAtIndex:i] title] isEqualToString:L(@"exists.replace")]) b = [v objectAtIndex:i];
             if (step == 9 && b == [sheet defaultButtonCell]) [self snap:sheet to:@"/tmp/aq_failed2.png"];
             if (step == 10) [self snap:sheet to:@"/tmp/aq_exists2.png"];
+            /* step 12 は確認画面で「キャンセル」（既定のボタン）、14 は「削除」を押す */
+            if (step == 12) {
+                [self snap:sheet to:@"/tmp/aq_delete.png"];
+                printf("既定のボタン: %s\n", [[b title] UTF8String]);
+            }
+            if (step == 13) [self snap:sheet to:@"/tmp/aq_failed3.png"];
+            for (i = 0; step == 14 && i < [v count]; i++)
+                if ([[v objectAtIndex:i] isKindOfClass:[NSButton class]] &&
+                    [[[v objectAtIndex:i] title] isEqualToString:L(@"button.delete")]) b = [v objectAtIndex:i];
             [b performClick:nil];
         }
     } else if ([transfer active]) {
@@ -1100,7 +1231,30 @@ static NSImage *tool_image(NSString *ident)
                          toFolder:currentPath]; break;
         case 9: [table selectRowIndexes:[NSIndexSet indexSetWithIndex:2] byExtendingSelection:NO];
                 [self startTransferUI]; [transfer download:[self selectedEntries] toFolder:@"/tmp/aq_e2e/out"]; break;
-        case 10: [self goUp:nil]; break;
+        case 10: old = [entries copy]; /* この後の入れ替えで、a.txt は版が古くなる */
+                [self startUpload:[NSArray arrayWithObject:@"/tmp/aq_e2e/a.txt"] toFolder:currentPath]; break;
+        case 11: [table selectRowIndexes:[NSIndexSet indexSetWithIndex:2] byExtendingSelection:NO];
+                [self deleteFiles:nil]; break;
+        case 12: [self startDelete:[old subarrayWithRange:NSMakeRange(1, 2)]]; break; /* 版が古い a.txt だけ消えない */
+        case 13: {
+            /* Delete キーだけでは何も起きず、Command＋Delete で確認が出ること */
+            int i;
+            /* 先頭の行はフォルダ。ファイルだけを選ぶ */
+            [table selectRowIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(1, [entries count] - 1)] byExtendingSelection:NO];
+            for (i = 0; i < 2; i++) {
+                unichar bs = NSDeleteCharacter;
+                NSString *k = [NSString stringWithCharacters:&bs length:1];
+                NSEvent *ev = [NSEvent keyEventWithType:NSKeyDown location:NSZeroPoint modifierFlags:i ? NSCommandKeyMask : 0
+                    timestamp:0 windowNumber:[window windowNumber] context:nil characters:k charactersIgnoringModifiers:k isARepeat:NO keyCode:51];
+                if (i) [window performKeyEquivalent:ev]; else [table keyDown:ev];
+                printf("%sDelete: 確認=%d\n", i ? "Command＋" : "", [window attachedSheet] != nil);
+            }
+            break;
+        }
+        case 14: [self startDelete:old]; break; /* もう無いファイルは成功とみなす */
+        case 15: [self goUp:nil]; break;
+        case 16: [table selectAll:nil]; printf("フォルダの削除: %d\n", [self canPerform:@selector(deleteFiles:)]);
+                [old release]; [self refresh:nil]; break;
         default: printf("終了\n"); fflush(stdout); [self quit:nil]; return;
         }
     }

@@ -8,12 +8,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char SERVICE[] = "AquaCloudDisk";
+const char *token_store_service = "AquaCloudDisk";
 static const char ACCOUNT[] = "Dropbox";
 
 static OSStatus find(UInt32 *len, void **data, SecKeychainItemRef *item)
 {
-    return SecKeychainFindGenericPassword(NULL, strlen(SERVICE), SERVICE,
+    /* 保存先と同じデフォルトのキーチェーンを先に見る。検索対象に入っていない場合や、
+     * 別のキーチェーンに古い項目が残っている場合に、保存したものを読めなくなるのを防ぐ */
+    SecKeychainRef def = NULL;
+    OSStatus s = SecKeychainCopyDefault(&def);
+    if (s == noErr) {
+        s = SecKeychainFindGenericPassword(def, strlen(token_store_service), token_store_service,
+                                           strlen(ACCOUNT), ACCOUNT, len, data, item);
+        CFRelease(def);
+        if (s != errSecItemNotFound) return s;
+    }
+    return SecKeychainFindGenericPassword(NULL, strlen(token_store_service), token_store_service,
                                           strlen(ACCOUNT), ACCOUNT, len, data, item);
 }
 
@@ -28,17 +38,37 @@ int token_store_exists(void)
     return find(NULL, NULL, NULL) == noErr;
 }
 
+static OSStatus add(const char *token)
+{
+    return SecKeychainAddGenericPassword(NULL, strlen(token_store_service), token_store_service,
+                                         strlen(ACCOUNT), ACCOUNT, strlen(token), token, NULL);
+}
+
 int token_store_save(const char *token)
 {
     SecKeychainItemRef item = NULL;
-    OSStatus s = SecKeychainAddGenericPassword(NULL, strlen(SERVICE), SERVICE,
-                                               strlen(ACCOUNT), ACCOUNT,
-                                               strlen(token), token, NULL);
+    OSStatus s = add(token);
     if (s == errSecDuplicateItem && (s = find(NULL, NULL, &item)) == noErr) {
-        s = SecKeychainItemModifyAttributesAndData(item, NULL, strlen(token), token);
+        /* 以前の版が作った項目には、このアプリの読み出しが許可されていないことがある。
+         * 作り直せば、このアプリの項目になる。消せないときだけ中身を書き換える */
+        if (SecKeychainItemDelete(item) == noErr)
+            s = add(token);
+        else
+            s = SecKeychainItemModifyAttributesAndData(item, NULL, strlen(token), token);
         CFRelease(item);
     }
     return (int)s;
+}
+
+int token_store_verify(const char *token)
+{
+    int s;
+    char *got = token_store_load(&s);
+    if (!got) return s;
+    s = strcmp(got, token) == 0 ? 0 : TOKEN_STORE_MISMATCH;
+    memset(got, 0, strlen(got));
+    free(got);
+    return s;
 }
 
 char *token_store_load(int *status)

@@ -28,5 +28,7 @@
     BOOL                 sortAscending;
     BOOL                 connected;
     BOOL                 loading;
+    BOOL                 deleting;
+    int                  deleteTotal;
 }
 @end

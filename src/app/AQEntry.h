@@ -6,6 +6,7 @@
     NSString *name;
     NSString *path;
     NSString *kind;
+    NSString *rev;        /* Dropbox 上の版。フォルダは nil */
     NSDate   *modified;   /* フォルダは nil */
     double    size;
     BOOL      folder;
@@ -14,6 +15,7 @@
 - (NSString *)name;
 - (NSString *)path;
 - (NSString *)kind;
+- (NSString *)rev;
 - (NSDate *)modified;
 - (double)size;
 - (BOOL)isFolder;

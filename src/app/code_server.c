@@ -36,7 +36,7 @@ struct code_server {
     int            lfd, stop[2];
     pthread_t      thread;
     char           path[40];  /* "/" + 乱数 32 文字 */
-    char          *text[5];
+    char          *text[6];
     code_server_cb cb;
     void          *user;
     client         c[MAX_CLIENTS];
@@ -96,13 +96,16 @@ static void page(code_server *s, int fd, const char *status, const char *message
     if (form)
         snprintf(f, sizeof f,
             "<form method=\"post\" action=\"%s\"><textarea name=\"code\" rows=\"3\" autocomplete=\"off\" "
-            "autocapitalize=\"off\" autocorrect=\"off\" spellcheck=\"false\"></textarea>"
-            "<button>%s</button></form>", s->path, s->text[2]);
+            "autocapitalize=\"off\" autocorrect=\"off\" spellcheck=\"false\" placeholder=\"%s\"></textarea>"
+            "<button>%s</button></form>", s->path, s->text[5], s->text[2]);
     snprintf(b, sizeof b,
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>%s</title><style>"
         "body{font:17px -apple-system,sans-serif;margin:32px 20px;color:#222;background:#fff}"
-        "h1{font-size:22px}textarea{width:100%%;box-sizing:border-box;font:17px monospace;padding:10px}"
+        "h1{font-size:22px}textarea{width:100%%;box-sizing:border-box;font:17px monospace;padding:12px;"
+        /* 入力欄だと一目で分かるよう、濃い枠と薄い青の地にする */
+        "border:3px solid #2a6bc7;border-radius:8px;background:#eef5ff;color:#000;-webkit-appearance:none}"
+        "textarea::placeholder{color:#4a5a70;font-family:-apple-system,sans-serif}"
         "button{width:100%%;margin-top:14px;padding:14px;font-size:18px;border:0;border-radius:8px;"
         "background:#2a6bc7;color:#fff}</style></head><body><h1>%s</h1><p>%s</p>%s</body></html>",
         s->text[0], s->text[0], message, f);
@@ -234,7 +237,7 @@ static void destroy(code_server *s)
 {
     int i;
     for (i = 0; i < MAX_CLIENTS; i++) drop(&s->c[i]);
-    for (i = 0; i < 5; i++) free(s->text[i]);
+    for (i = 0; i < 6; i++) free(s->text[i]);
     if (s->lfd >= 0) close(s->lfd);
     if (s->stop[0] >= 0) close(s->stop[0]);
     if (s->stop[1] >= 0) close(s->stop[1]);
@@ -260,7 +263,8 @@ code_server *code_server_start(const char *addr, const code_server_text *t,
     s->text[2] = strdup(t->button);
     s->text[3] = strdup(t->done);
     s->text[4] = strdup(t->invalid);
-    if (!s->text[0] || !s->text[1] || !s->text[2] || !s->text[3] || !s->text[4]) goto fail;
+    s->text[5] = strdup(t->placeholder);
+    if (!s->text[0] || !s->text[1] || !s->text[2] || !s->text[3] || !s->text[4] || !s->text[5]) goto fail;
     if (RAND_bytes(rnd, sizeof rnd) != 1) goto fail;
     s->path[0] = '/';
     for (i = 0; i < 16; i++) sprintf(s->path + 1 + i * 2, "%02x", rnd[i]);

@@ -246,6 +246,7 @@ static void on_code(const char *code, void *user)
     t.button      = [L(@"page.button") UTF8String];
     t.done        = [L(@"page.done") UTF8String];
     t.invalid     = [L(@"page.invalid") UTF8String];
+    t.placeholder = [L(@"page.placeholder") UTF8String];
     server = code_server_start(address, &t, on_code, self, url, sizeof url);
     if (!server) {
         [messageField setTextColor:[NSColor redColor]];

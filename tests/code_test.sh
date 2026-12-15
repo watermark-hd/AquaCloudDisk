@@ -7,6 +7,8 @@ t() { [ "$2" = "$3" ] && echo "OK $1" || echo "NG $1: $2（期待 $3）"; }
 exec 3<>/dev/tcp/$(echo "$B" | sed 's#http://##; s#:#/#')
 t "ページ表示" "$(code "$U")" 200
 t "入力欄がある" "$("$C" -s "$U" | grep -c 'name="code"')" 1
+t "入力欄の案内" "$("$C" -s "$U" | grep -c 'placeholder="..')" 1
+[ -d /tmp/aq_e2e ] && "$C" -s "$U" > /tmp/aq_page.html
 t "Dropboxの認可URLを載せない" "$("$C" -s "$U" | grep -c 'dropbox.com')" 0
 t "乱数の無いURL" "$(code "$B/")" 404
 t "乱数の違うURL" "$(code -d code=ABC "$B/00000000000000000000000000000000")" 404

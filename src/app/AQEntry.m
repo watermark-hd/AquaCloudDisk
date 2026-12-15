@@ -41,6 +41,7 @@ static NSString *kind_for_extension(NSString *ext)
         folder = e->type == DBX_ENTRY_FOLDER;
         name = [[NSString alloc] initWithUTF8String:e->name];
         path = [[NSString alloc] initWithUTF8String:e->path_display ? e->path_display : ""];
+        rev = e->rev ? [[NSString alloc] initWithUTF8String:e->rev] : nil;
         size = e->size;
         modified = [parse_date(e->server_modified) retain];
         kind = [(folder ? NSLocalizedString(@"kind.folder", nil)
@@ -54,6 +55,7 @@ static NSString *kind_for_extension(NSString *ext)
     [name release];
     [path release];
     [kind release];
+    [rev release];
     [modified release];
     [super dealloc];
 }
@@ -61,6 +63,7 @@ static NSString *kind_for_extension(NSString *ext)
 - (NSString *)name     { return name; }
 - (NSString *)path     { return path; }
 - (NSString *)kind     { return kind; }
+- (NSString *)rev      { return rev; }
 - (NSDate *)modified   { return modified; }
 - (double)size         { return size; }
 - (BOOL)isFolder       { return folder; }

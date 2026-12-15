@@ -11,6 +11,7 @@
 
 /* 結果の辞書のキー */
 extern NSString *AQErrorKey;    /* NSString：表示用の文章。成功時は無い */
+extern NSString *AQWarningKey;  /* NSString：成功したが、伝えるべきこと */
 extern NSString *AQStatusKey;   /* NSNumber：dbx_status */
 extern NSString *AQPathKey;     /* NSString */
 extern NSString *AQEntriesKey;  /* NSArray（AQEntry） */
@@ -36,6 +37,8 @@ NSString *AQCountText(NSString *key, int n);
 /* item: src / dst / rename（あれば別名で保存）。結果は target の transferProgress: と transferDone: に返る */
 - (void)transfer:(NSDictionary *)item upload:(BOOL)up target:(id)target;
 - (void)cancelTransfer;
+/* AQEntry（ファイルだけ）の配列を 1 件ずつ削除する。cancelTransfer で残りをやめる */
+- (void)deleteEntries:(NSArray *)list;
 #ifdef AQC_UI_TEST
 - (void)useDummyToken;
 #endif
@@ -47,10 +50,12 @@ NSString *AQCountText(NSString *key, int n);
 @end
 
 @interface NSObject (AQWorkerDelegate)
-- (void)workerDidLoadSession:(NSDictionary *)result;  /* エラーなし＝接続情報あり */
+- (void)workerDidLoadSession:(NSDictionary *)result;  /* エラーなし＝接続情報あり。warning は接続画面に出す理由 */
 - (void)workerDidLogin:(NSDictionary *)result;
 - (void)workerDidLogout:(NSDictionary *)result;
 - (void)workerDidList:(NSDictionary *)result;
 - (void)workerDidCreateFolder:(NSDictionary *)result;
+- (void)workerDeleteProgress:(NSNumber *)done;        /* 処理が済んだ件数 */
+- (void)workerDidDelete:(NSDictionary *)result;       /* done（件数）/ failures（説明の配列）/ cancelled / auth */
 - (void)workerListCount:(NSNumber *)count;            /* 取得途中の件数 */
 @end

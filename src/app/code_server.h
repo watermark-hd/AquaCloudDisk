@@ -14,7 +14,7 @@ typedef struct code_server code_server;
 
 /* ページの文言（UTF-8、HTML の特殊文字を含まないこと） */
 typedef struct {
-    const char *title, *instruction, *button, *done, *invalid;
+    const char *title, *instruction, *button, *done, *invalid, *placeholder;
 } code_server_text;
 
 /* コードを受け取ったときに、サーバーのスレッドから呼ばれる */

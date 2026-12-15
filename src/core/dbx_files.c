@@ -47,6 +47,7 @@ static int process_page(const char *body, dbx_entry_cb cb, void *user,
         e.path_display    = jstr(it, "path_display");
         e.server_modified = jstr(it, "server_modified");
         e.content_hash    = jstr(it, "content_hash");
+        e.rev             = jstr(it, "rev");
         e.size            = cJSON_IsNumber(sz) ? sz->valuedouble : 0;
         if (!e.name) continue;
         if (cb && cb(&e, user) != 0) {
@@ -211,6 +212,42 @@ dbx_status dbx_create_folder(dbx_ctx *c, const char *path, dbx_meta *m, dbx_resp
         return st;
     }
     if (dbx_meta_parse(r.body, m) != 0) st = DBX_ERR_RESPONSE;
+    dbx_resp_free(&r);
+    return st;
+}
+
+dbx_status dbx_delete_file(dbx_ctx *c, const char *path, const char *rev, dbx_resp *err_out)
+{
+    cJSON *req;
+    char *body;
+    dbx_status st, q;
+    dbx_meta m;
+    dbx_resp r;
+
+    memset(err_out, 0, sizeof *err_out);
+    /* 版が分からないもの（フォルダなど）は、中身ごと消える恐れがあるため要求を出さない */
+    if (!path || path[0] != '/' || !path[1] || !rev || !*rev) return DBX_ERR_INTERNAL;
+    req = cJSON_CreateObject();
+    if (!req) return DBX_ERR_INTERNAL;
+    cJSON_AddStringToObject(req, "path", path);
+    cJSON_AddStringToObject(req, "parent_rev", rev);
+    body = cJSON_PrintUnformatted(req);
+    cJSON_Delete(req);
+    if (!body) return DBX_ERR_INTERNAL;
+    st = dbx_rpc(c, "/2/files/delete_v2", body, 0, err_out);
+    free(body);
+    if (st == DBX_OK || dbx_is_not_found(err_out)) {
+        dbx_resp_free(err_out);
+        err_out->detail[0] = '\0';
+        return DBX_OK;
+    }
+    if (st != DBX_ERR_NETWORK && st != DBX_ERR_TIMEOUT && st != DBX_ERR_SERVER) return st;
+    /* 応答を受け取れなかった。消えたかどうかを調べる */
+    q = dbx_get_metadata(c, path, &m, &r);
+    if (q != DBX_OK) {
+        st = dbx_is_not_found(&r) ? DBX_OK : DBX_ERR_UNKNOWN_RESULT;
+        err_out->detail[0] = '\0';
+    }
     dbx_resp_free(&r);
     return st;
 }

@@ -48,7 +48,8 @@ If Mac OS X asks whether AquaCloudDisk may use your keychain, click Always Allow
 - AquaCloudDisk does not sync folders automatically, and your Dropbox does not appear as a disk in the Finder.
 - Each file can be up to 2 GB. If the connection drops during a transfer, it continues from where it stopped.
 - Folders and packages (such as apps) cannot be uploaded. Put them in an archive first.
-- You cannot delete, move or rename items on Dropbox.
+- To delete files from Dropbox, select them and choose File > Delete (Command-Delete). They are also removed from your other devices and from anyone you share them with. For a limited time, you can restore them on the Dropbox website.
+- You cannot delete folders, or move or rename items on Dropbox.
 
 ## If something goes wrong
 

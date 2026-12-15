@@ -8,6 +8,7 @@
 import hashlib, json, socket, ssl, sys, threading, time
 B = 4 << 20
 sessions = {}                  # 分割送信の途中の内容
+revs = {}                      # 小文字パス -> 版（書き込むたびに変わる）
 used = {}                      # 故障を起こした回数
 store = {}                     # 小文字パス -> (表示パス, 内容)。内容 None はフォルダ
 lock = threading.Lock()
@@ -34,14 +35,14 @@ def put(a, body):
             if store[p.lower()][1] is None: return 409, {'error_summary': 'path/conflict/folder/'}, None
         elif not a['autorename']: return 409, {'error_summary': 'path/conflict/file/'}, None
         else: d, n = p.rsplit('/', 1); s, e = (n.rsplit('.', 1) + [''])[:2]; p = '%s/%s (1).%s' % (d, s, e)
-    store[p.lower()] = (p, body); return 200, meta(p), None
+    store[p.lower()] = (p, body); revs['n'] = revs.get('n', 0) + 1; revs[p.lower()] = 'rev%09d' % revs['n']; return 200, meta(p), None
 
 def meta(p):
     disp, data = store[p.lower()]
     m = {'name': disp.rsplit('/', 1)[1], 'path_display': disp}
     if data is None: return dict(m, **{'.tag': 'folder'})
     h = hashlib.sha256(b''.join(hashlib.sha256(data[i:i+B]).digest() for i in range(0, len(data), B))).hexdigest()
-    return dict(m, **{'.tag': 'file', 'size': len(data), 'content_hash': h, 'server_modified': '2026-12-12T10:30:13Z'})
+    return dict(m, **{'.tag': 'file', 'size': len(data), 'rev': revs[p.lower()], 'content_hash': h, 'server_modified': '2026-12-12T10:30:13Z'})
 
 def api(ep, a, body):
     """(状態, JSON, 本文) を返す"""
@@ -55,6 +56,10 @@ def api(ep, a, body):
         if ep == '/2/files/create_folder_v2':
             if p.lower() in store: return 409, {'error_summary': 'path/conflict/folder/'}, None
             store[p.lower()] = (p, None); return 200, {'metadata': meta(p)}, None
+        if ep == '/2/files/delete_v2':
+            if p.lower() not in store: return 409, {'error_summary': 'path_lookup/not_found/'}, None
+            if 'parent_rev' not in a or revs.get(p.lower()) != a['parent_rev']: return 409, {'error_summary': 'path_write/conflict/file/'}, None
+            m = meta(p); del store[p.lower()]; return 200, {'metadata': m}, None
         if ep == '/2/users/get_space_usage':
             return 200, {'used': 1000, 'allocation': {'.tag': 'individual', 'allocated': 1000 + faults().get('space', 1 << 40)}}, None
         if ep == '/2/files/upload':

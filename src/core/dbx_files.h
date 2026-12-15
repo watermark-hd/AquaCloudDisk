@@ -15,6 +15,7 @@ typedef struct {
     const char *server_modified;  /* ISO8601（UTC）。フォルダは NULL */
     const char *content_hash;     /* フォルダは NULL */
     double      size;             /* バイト数（フォルダは 0）。32bit 環境でも 2^53 まで正確 */
+    const char *rev;              /* ファイルの版。フォルダは NULL */
 } dbx_entry;
 
 /* 1 件ごとに呼ばれる。0 以外を返すと取得を中止する（UI からの中止用） */
@@ -52,6 +53,11 @@ int dbx_is_not_found(const dbx_resp *r);
 
 /* /2/files/create_folder_v2（autorename=false）。作成したパスを m に返す */
 dbx_status dbx_create_folder(dbx_ctx *c, const char *path, dbx_meta *m, dbx_resp *err_out);
+
+/* /2/files/delete_v2。ファイルだけが対象で、Dropbox 上の版が rev と同じときだけ削除する。
+ * すでに無ければ成功とみなす。版が変わっていれば DBX_ERR_CONFLICT（detail に conflict）。
+ * 応答を失い、消えたかどうかを確かめられなければ DBX_ERR_UNKNOWN_RESULT */
+dbx_status dbx_delete_file(dbx_ctx *c, const char *path, const char *rev, dbx_resp *err_out);
 
 /* UTF-8 文字列を Unicode 正規化形式 C（NFC）にした新しい文字列を返す（free で解放）。
  * HFS+ のファイル名は NFD のため、Dropbox へ送る名前は NFC に揃える */
