@@ -19,6 +19,12 @@ AquaCloudDisk is an unofficial app. It is not made, endorsed or supported by Dro
 
 Tested on an iBook G4 and a PowerBook G4 with Mac OS X 10.4.11. It has not been tested on G3 or G5 Macs, or on Mac OS X 10.5 Leopard. Reports are welcome.
 
+## Intel Macs
+
+There is also a version for Intel Macs with macOS 10.13 High Sierra or later (64-bit). Download the file whose name ends in -intel.dmg. It has the same features as the PowerPC version, and has been tested on a MacBook (2010) with macOS 10.13.6. It does not run on macOS 10.12 or earlier, or on 32-bit Intel Macs (Core Duo).
+
+The app is not signed by Apple, so the first time, Control-click it, choose Open, and click Open again. On macOS 15 Sequoia and later, try to open it once, then go to System Settings > Privacy & Security and click Open Anyway.
+
 ## Install
 
 Drag AquaCloudDisk to your Applications folder, then open it. Nothing else is needed.

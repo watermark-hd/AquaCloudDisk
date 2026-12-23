@@ -8,11 +8,12 @@ W=/tmp/aq_ui; D=/tmp/aq_e2e
 rm -rf $W $D /tmp/aq_*.png; mkdir -p $W $D/dir $D/b $D/out $D/drag
 cp -R "$SRC/Makefile" "$SRC/src" "$SRC/vendor" "$SRC/tests" $W/; cd $W
 sed -i '' 's/local.watermark-hd.AquaCloudDisk/local.AquaCloudDiskTest/' src/app/Info.plist
-# この試験だけで使う CA とサーバー証明書
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=AquaCloudDisk Test CA" -keyout ca.key -out ca.pem 2>/dev/null
+# この試験だけで使う CA とサーバー証明書（SHA-1 署名は新しい Python が拒むため、使えれば SHA-256 にする）
+MD=; openssl dgst -sha256 </dev/null >/dev/null 2>&1 && MD=-sha256
+openssl req $MD -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=AquaCloudDisk Test CA" -keyout ca.key -out ca.pem 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj "/CN=mock" -keyout srv.key -out srv.csr 2>/dev/null
 echo "subjectAltName=DNS:api.dropboxapi.com,DNS:content.dropboxapi.com" > ext
-openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile ext -out srv.pem 2>/dev/null
+openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key $MD -CAcreateserial -days 2 -extfile ext -out srv.pem 2>/dev/null
 make app UITEST=-DAQC_UI_TEST CACERT=$W/ca.pem 2>&1 | grep -E "warning:|error:|Error|Undefined|^_[A-Z]"
 [ -d build/AquaCloudDisk.app ] || { echo "NG: ビルドに失敗"; exit 1; }
 echo first > $D/a.txt; echo second > $D/b/a.txt; echo x > $D/b/phase4_test

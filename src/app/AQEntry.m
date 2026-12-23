@@ -80,11 +80,11 @@ static NSString *kind_for_extension(NSString *ext)
 
 typedef struct { NSString *key; BOOL asc; } sort_ctx;
 
-static int compare_entries(id a, id b, void *context)
+static NSInteger compare_entries(id a, id b, void *context)
 {
     sort_ctx *c = (sort_ctx *)context;
     AQEntry *x = a, *y = b;
-    int r = NSOrderedSame;
+    NSInteger r = NSOrderedSame;
     if ([x isFolder] != [y isFolder]) return [x isFolder] ? NSOrderedAscending : NSOrderedDescending;
     if ([c->key isEqualToString:@"size"])
         r = [x size] < [y size] ? -1 : [x size] > [y size] ? 1 : 0;

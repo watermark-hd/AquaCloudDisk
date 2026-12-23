@@ -161,7 +161,7 @@
     [self next];
 }
 
-- (void)existsAlert:(NSAlert *)a code:(int)code context:(void *)c
+- (void)existsAlert:(NSAlert *)a code:(NSInteger)code context:(void *)c
 {
     [[a window] orderOut:nil];
     /* 既定のボタン（Return キー）は、何も失われない「両方とも残す」 */

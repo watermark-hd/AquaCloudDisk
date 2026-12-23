@@ -414,7 +414,7 @@ static NSImage *tool_image(NSString *ident)
                didEndSelector:@selector(uploadPanel:code:context:) contextInfo:NULL];
 }
 
-- (void)uploadPanel:(NSOpenPanel *)p code:(int)code context:(void *)c
+- (void)uploadPanel:(NSOpenPanel *)p code:(NSInteger)code context:(void *)c
 {
     [p orderOut:nil];
     if (code == NSOKButton) [self startUpload:[p filenames] toFolder:currentPath];
@@ -435,7 +435,7 @@ static NSImage *tool_image(NSString *ident)
                didEndSelector:@selector(downloadPanel:code:context:) contextInfo:[[self selectedEntries] retain]];
 }
 
-- (void)downloadPanel:(NSOpenPanel *)p code:(int)code context:(void *)c
+- (void)downloadPanel:(NSOpenPanel *)p code:(NSInteger)code context:(void *)c
 {
     NSArray *list = [(NSArray *)c autorelease];
     NSString *dir;
@@ -510,7 +510,7 @@ static NSImage *tool_image(NSString *ident)
 
 /* ドラッグ＆ドロップ。フォルダの行に重ねたらその中へ、それ以外は表示中のフォルダへ送る */
 - (NSDragOperation)tableView:(NSTableView *)t validateDrop:(id <NSDraggingInfo>)info
-                 proposedRow:(int)row proposedDropOperation:(NSTableViewDropOperation)op
+                 proposedRow:(NSInteger)row proposedDropOperation:(NSTableViewDropOperation)op
 {
     if (![self canPerform:@selector(uploadFiles:)]) return NSDragOperationNone;
     if (op != NSTableViewDropOn || row < 0 || row >= (int)[entries count] ||
@@ -520,7 +520,7 @@ static NSImage *tool_image(NSString *ident)
 }
 
 - (BOOL)tableView:(NSTableView *)t acceptDrop:(id <NSDraggingInfo>)info
-              row:(int)row dropOperation:(NSTableViewDropOperation)op
+              row:(NSInteger)row dropOperation:(NSTableViewDropOperation)op
 {
     NSArray *files = [[info draggingPasteboard] propertyListForType:NSFilenamesPboardType];
     if (![files count]) return NO;
@@ -533,7 +533,7 @@ static NSImage *tool_image(NSString *ident)
 - (NSArray *)entriesAtRows:(NSIndexSet *)rows
 {
     NSMutableArray *a = [NSMutableArray array];
-    unsigned i;
+    NSUInteger i; /* unsigned だと 64 ビットでは NSNotFound にならず、終わらない */
     for (i = [rows firstIndex]; i != NSNotFound; i = [rows indexGreaterThanIndex:i])
         if (i < [entries count]) [a addObject:[entries objectAtIndex:i]];
     return a;
@@ -593,7 +593,7 @@ static NSImage *tool_image(NSString *ident)
                  didEndSelector:@selector(deleteAlert:code:context:) contextInfo:[list retain]];
 }
 
-- (void)deleteAlert:(NSAlert *)a code:(int)code context:(void *)c
+- (void)deleteAlert:(NSAlert *)a code:(NSInteger)code context:(void *)c
 {
     NSArray *list = [(NSArray *)c autorelease];
     [[a window] orderOut:nil];
@@ -747,7 +747,7 @@ static NSImage *tool_image(NSString *ident)
                  didEndSelector:@selector(logoutAlert:code:context:) contextInfo:NULL];
 }
 
-- (void)logoutAlert:(NSAlert *)a code:(int)code context:(void *)ctx
+- (void)logoutAlert:(NSAlert *)a code:(NSInteger)code context:(void *)ctx
 {
     if (code != NSAlertFirstButtonReturn) return;
     [self setLoading:YES];
@@ -858,7 +858,7 @@ static NSImage *tool_image(NSString *ident)
 
 /* ---------- 表 ---------- */
 
-- (int)numberOfRowsInTableView:(NSTableView *)t { return [entries count]; }
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)t { return [entries count]; }
 
 - (NSImage *)iconFor:(AQEntry *)e
 {
@@ -872,7 +872,7 @@ static NSImage *tool_image(NSString *ident)
     return i;
 }
 
-- (id)tableView:(NSTableView *)t objectValueForTableColumn:(NSTableColumn *)c row:(int)row
+- (id)tableView:(NSTableView *)t objectValueForTableColumn:(NSTableColumn *)c row:(NSInteger)row
 {
     NSString *k = [c identifier];
     AQEntry *e = [entries objectAtIndex:row];
@@ -996,7 +996,7 @@ static NSImage *tool_image(NSString *ident)
     return [self canPerform:[i action]];
 }
 
-- (BOOL)validateMenuItem:(id <NSMenuItem>)i
+- (BOOL)validateMenuItem:(NSMenuItem *)i
 {
     if ([i action] == @selector(toggleConnection:))
         [i setTitle:connected ? L(@"menu.disconnect") : L(@"menu.connect")];
@@ -1047,9 +1047,15 @@ static NSImage *tool_image(NSString *ident)
     NSView *f = [[w contentView] superview];
     NSBitmapImageRep *r;
     [w display];
+#if defined(__i386__) || defined(__x86_64__)
+    /* 新しい macOS では lockFocus で読むと子のビューが写らないため、描き直して画像にする */
+    r = [f bitmapImageRepForCachingDisplayInRect:[f bounds]];
+    [f cacheDisplayInRect:[f bounds] toBitmapImageRep:r];
+#else
     [f lockFocus];
     r = [[[NSBitmapImageRep alloc] initWithFocusedViewRect:[f bounds]] autorelease];
     [f unlockFocus];
+#endif
     [[r representationUsingType:NSPNGFileType properties:nil] writeToFile:file atomically:YES];
 }
 
@@ -1058,6 +1064,15 @@ static NSImage *tool_image(NSString *ident)
 {
     enum { W = 640, H = 22 };
     CGDirectDisplayID d = CGMainDisplayID();
+#if defined(__i386__) || defined(__x86_64__)
+    /* Intel 版：画面メモリを直接読む関数は新しい SDK に無いため、範囲を指定して画像にする */
+    CGImageRef img;
+    NSBitmapImageRep *r;
+    if (![NSApp isActive] || !(img = CGDisplayCreateImageForRect(d, CGRectMake(0, 0, W, H)))) return;
+    r = [[[NSBitmapImageRep alloc] initWithCGImage:img] autorelease];
+    CGImageRelease(img);
+    [[r representationUsingType:NSPNGFileType properties:[NSDictionary dictionary]] writeToFile:@"/tmp/aq_menubar.png" atomically:YES];
+#else
     unsigned char *p = (unsigned char *)CGDisplayBaseAddress(d), *q;
     int x, y, row = CGDisplayBytesPerRow(d);
     NSBitmapImageRep *r = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:W pixelsHigh:H
@@ -1067,6 +1082,7 @@ static NSImage *tool_image(NSString *ident)
     for (q = [r bitmapData], y = 0; y < H; y++)
         for (x = 0; x < W; x++, q += 3) memcpy(q, p + y * row + x * 4 + 1, 3);
     [[r representationUsingType:NSPNGFileType properties:nil] writeToFile:@"/tmp/aq_menubar.png" atomically:YES];
+#endif
 }
 
 - (void)uiTest
@@ -1204,7 +1220,7 @@ static NSImage *tool_image(NSString *ident)
         if (step == 6 && [progressBar doubleValue] > 0.1) [self stopTransfer:nil];
     } else if (!loading) {
         printf("step %d: %s | %s | %d 項目 | 選択 %d\n", step, [[statusField stringValue] UTF8String],
-               [[pathField stringValue] UTF8String], (int)[entries count], [table numberOfSelectedRows]);
+               [[pathField stringValue] UTF8String], (int)[entries count], (int)[table numberOfSelectedRows]);
         fflush(stdout);
         switch (step++) {
         case 0: [self loadPath:@""]; break;

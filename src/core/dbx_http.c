@@ -14,7 +14,11 @@
 
 #define DBX_API_HOST        "https://api.dropboxapi.com"
 #define DBX_CONTENT_HOST    "https://content.dropboxapi.com"
+#if defined(__i386__) || defined(__x86_64__)
+#define DBX_USER_AGENT      "AquaCloudDisk/0.3 (Mac OS X; Intel)"
+#else
 #define DBX_USER_AGENT      "AquaCloudDisk/0.3 (Mac OS X; PowerPC)"
+#endif
 #define DBX_MAX_RPC_BODY    (16L * 1024 * 1024)  /* RPC 応答の上限。異常応答でメモリを食い潰さない */
 #define DBX_MAX_RETRIES     3
 #define DBX_REFRESH_MARGIN  120                  /* 期限のこの秒数前に更新する */

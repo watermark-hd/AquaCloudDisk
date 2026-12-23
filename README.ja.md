@@ -17,6 +17,12 @@ PowerPC Mac のための軽量な Dropbox クライアントです。普段お�
 
 iBook G4 と PowerBook G4（どちらも Mac OS X 10.4.11）で動作を確認しています。G3・G5 の Mac と、Mac OS X 10.5 Leopard では未確認です。
 
+## Intel Mac 版
+
+macOS 10.13 High Sierra 以降（64 ビット）の Intel Mac 向けの版もあります。名前が -intel.dmg で終わるファイルをダウンロードしてください。機能は PowerPC 版と同じで、MacBook（2010）と macOS 10.13.6 で動作を確認しています。macOS 10.12 以前と、32 ビットの Intel Mac（Core Duo）では動きません。
+
+Apple の署名が無いアプリのため、初回だけ Control キーを押しながらクリックして「開く」を選び、もう一度「開く」を押してください。macOS 15 Sequoia 以降では、一度開こうとしたあと「システム設定」の「プライバシーとセキュリティ」で「このまま開く」を押してください。
+
 ## インストール
 
 AquaCloudDisk を「アプリケーション」フォルダにドラッグして開きます。ほかに必要なものはありません。

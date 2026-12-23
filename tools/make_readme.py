@@ -73,7 +73,13 @@ def md(d,top):
         elif x.startswith('IMG:'): o.append('![%s](docs/images/%s)'%({'main.png':'The main window, showing folders and files in a Dropbox','login.png':'The Connect to Dropbox sheet, with a QR code'}[x[4:]],x[4:]))
         else: o.append(x)
     return '\n\n'.join(o)+'\n'
-open('README.md','w').write(md(en,'[日本語](README.ja.md)')); open('README.ja.md','w').write(md(ja,'[English](README.md)'))
+# README だけに Intel 版の案内を入れる（PowerPC 版のディスクイメージの説明書には入れない）
+intel_en=[(1,'Intel Macs'),'There is also a version for Intel Macs with macOS 10.13 High Sierra or later (64-bit). Download the file whose name ends in -intel.dmg. It has the same features as the PowerPC version, and has been tested on a MacBook (2010) with macOS 10.13.6. It does not run on macOS 10.12 or earlier, or on 32-bit Intel Macs (Core Duo).','The app is not signed by Apple, so the first time, Control-click it, choose Open, and click Open again. On macOS 15 Sequoia and later, try to open it once, then go to System Settings > Privacy & Security and click Open Anyway.']
+intel_ja=[(1,'Intel Mac 版'),'macOS 10.13 High Sierra 以降（64 ビット）の Intel Mac 向けの版もあります。名前が -intel.dmg で終わるファイルをダウンロードしてください。機能は PowerPC 版と同じで、MacBook（2010）と macOS 10.13.6 で動作を確認しています。macOS 10.12 以前と、32 ビットの Intel Mac（Core Duo）では動きません。','Apple の署名が無いアプリのため、初回だけ Control キーを押しながらクリックして「開く」を選び、もう一度「開く」を押してください。macOS 15 Sequoia 以降では、一度開こうとしたあと「システム設定」の「プライバシーとセキュリティ」で「このまま開く」を押してください。']
+def with_intel(d,extra,after):
+    i=d.index(after)+1
+    return d[:i]+extra+d[i:]
+open('README.md','w').write(md(with_intel(en,intel_en,en[7]),'[日本語](README.ja.md)')); open('README.ja.md','w').write(md(with_intel(ja,intel_ja,ja[6]),'[English](README.md)'))
 def esc(s): return ''.join(('\\'+c if c in '\\{}' else c) if ord(c)<128 else '\\u%d?'%(ord(c)-65536 if ord(c)>32767 else ord(c)) for c in s)
 def rtf(d):
     o='{\\rtf1\\ansi\\ansicpg1252\\uc1{\\fonttbl{\\f0\\fswiss LucidaGrande;}}\n\\f0\\fs24\n'
@@ -84,3 +90,18 @@ def rtf(d):
         elif not x.startswith('IMG:'): o+='\\pard\\sa120 '+esc(x)+'\\par\n'
     return o+'}\n'
 open('src/dist/Read Me.rtf','w').write(rtf(en)); open('src/dist/お読みください.rtf','w').write(rtf(ja))
+# Intel 版（macOS 10.13 以降）の説明書：機種・OS・インストールの文だけを差し替える
+def swap(d,new):
+    d=list(d)
+    for i,x in new.items(): d[i]=x
+    return d
+en_i=swap(en,{2:'A lightweight Dropbox client for Intel Macs. Browse your own Dropbox, and upload and download files, on macOS High Sierra and later.',
+6:['An Intel Mac with macOS 10.13 High Sierra or later (64-bit)','An internet connection','A Dropbox account','A phone, tablet or newer computer to log in to Dropbox. Browsers on old Macs often cannot open the login page.'],
+7:'Tested on a MacBook (2010) with macOS 10.13.6. Newer versions of macOS have not been tested yet. It does not run on macOS 10.12 or earlier. Reports are welcome.',
+9:'Drag AquaCloudDisk to your Applications folder. The app is not signed by Apple, so the first time, Control-click it, choose Open, and click Open again. After that it opens normally. On macOS 15 Sequoia and later, try to open it once, then go to System Settings > Privacy & Security and click Open Anyway. If you are asked whether to accept incoming network connections, click Allow (this is used only to receive the code from your phone).'})
+ja_i=swap(ja,{2:'Intel Mac のための軽量な Dropbox クライアントです。普段お使いの Dropbox を macOS High Sierra 以降で開き、ファイルを送ったり保存したりできます。',
+5:['Intel の Mac と macOS 10.13 High Sierra 以降（64 ビット）','インターネット接続','Dropbox のアカウント','Dropbox にログインするための iPhone などのスマートフォン、または新しいパソコン（古い Mac のブラウザではログイン画面を開けないことが多いため）'],
+6:'MacBook（2010）と macOS 10.13.6 で動作を確認しています。それより新しい macOS では未確認です。macOS 10.12 以前では動きません。',
+8:'AquaCloudDisk を「アプリケーション」フォルダにドラッグします。Apple の署名が無いアプリのため、初回だけ Control キーを押しながらクリックして「開く」を選び、もう一度「開く」を押してください。2 回目からは普通に開けます。macOS 15 Sequoia 以降では、一度開こうとしたあと「システム設定」の「プライバシーとセキュリティ」で「このまま開く」を押してください。「ネットワーク受信接続を受け入れますか」と聞かれたら「許可」を選びます（iPhone などからコードを受け取るためだけに使います）。'})
+os.makedirs('src/dist/intel',exist_ok=True)
+open('src/dist/intel/Read Me.rtf','w').write(rtf(en_i)); open('src/dist/intel/お読みください.rtf','w').write(rtf(ja_i))
